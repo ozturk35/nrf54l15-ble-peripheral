@@ -98,6 +98,17 @@ const size_t         ble_ad_len = 0;
 const struct bt_data ble_sd[]  = {};
 const size_t         ble_sd_len = 0;
 
+/* ── Advertising parameter — 500 ms interval (Phase 3 power target) ─────── */
+
+/* 800 * 0.625 ms = 500 ms.  Equal min/max removes jitter from interval
+ * selection; the cost is marginally reduced coexistence flexibility. */
+/* BT_LE_ADV_OPT_CONNECTABLE was renamed BT_LE_ADV_OPT_CONN in NCS v3.x */
+static const struct bt_le_adv_param adv_param =
+	BT_LE_ADV_PARAM_INIT(BT_LE_ADV_OPT_CONN,
+			     800, /* min: 800 * 0.625 ms = 500 ms */
+			     800, /* max: same */
+			     NULL);
+
 /* ── Advertising start (submitted via work queue from recycled callback) ──── */
 
 static void adv_start_work_handler(struct k_work *work);
@@ -105,8 +116,7 @@ static K_WORK_DEFINE(adv_work, adv_start_work_handler);
 
 static void adv_start_work_handler(struct k_work *work)
 {
-	int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_1,
-				  ad, ARRAY_SIZE(ad),
+	int err = bt_le_adv_start(&adv_param, ad, ARRAY_SIZE(ad),
 				  sd, ARRAY_SIZE(sd));
 	if (err) {
 		LOG_ERR("[BLE] Advertising start failed: %d", err);
@@ -135,6 +145,16 @@ static void on_connected(struct bt_conn *conn, uint8_t err)
 	 * The peripheral responds with its configured maximum (CONFIG_BT_L2CAP_TX_MTU=247).
 	 * No peripheral-side initiation needed — bt_gatt_exchange_mtu requires
 	 * CONFIG_BT_GATT_CLIENT=y which we intentionally omit. */
+
+	/* Request 500 ms connection interval for low-power idle.
+	 * The PPCP characteristic (CONFIG_BT_GAP_PERIPHERAL_PREF_PARAMS) is
+	 * advisory; this L2CAP request actively negotiates the parameter.
+	 * The central may refuse or clamp (iOS enforces its own floor). */
+	int perr = bt_conn_le_param_update(conn, BT_LE_CONN_PARAM(400, 800, 0, 400));
+
+	if (perr) {
+		LOG_WRN("[BLE] Conn param update request failed: %d", perr);
+	}
 }
 
 static void on_disconnected(struct bt_conn *conn, uint8_t reason)
@@ -159,10 +179,19 @@ static void on_recycled(void)
 	k_work_submit(&adv_work);
 }
 
+static void on_le_param_updated(struct bt_conn *conn, uint16_t interval,
+				uint16_t latency, uint16_t timeout)
+{
+	/* interval units: 1.25 ms; timeout units: 10 ms */
+	LOG_INF("[BLE] Conn params updated: interval %u ms, latency %u, timeout %u ms",
+		(uint32_t)interval * 5 / 4, latency, (uint32_t)timeout * 10);
+}
+
 BT_CONN_CB_DEFINE(conn_cb) = {
-	.connected    = on_connected,
-	.disconnected = on_disconnected,
-	.recycled     = on_recycled,
+	.connected        = on_connected,
+	.disconnected     = on_disconnected,
+	.recycled         = on_recycled,
+	.le_param_updated = on_le_param_updated,
 };
 
 /* ── GATT callbacks ──────────────────────────────────────────────────────── */
