@@ -16,6 +16,7 @@
  */
 
 #include "ble_service.h"
+#include "counter.h"
 #include "cmd_handler.h"
 
 #include <zephyr/kernel.h>
@@ -180,17 +181,15 @@ static void cmd_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 		cmd_notify_enabled ? "enabled" : "disabled");
 }
 
-/* Phase 1 stub — returns zero-length until counter module is wired in Phase 2 */
 static ssize_t counter_read_cb(struct bt_conn *conn,
 				const struct bt_gatt_attr *attr,
 				void *buf, uint16_t len, uint16_t offset)
 {
-	uint32_t val = sys_cpu_to_le32(0);
+	uint32_t val = sys_cpu_to_le32(counter_get());
 
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, &val, sizeof(val));
 }
 
-/* Phase 1 stub — echoes nothing; cmd_write_cb wired fully in Phase 2 */
 static ssize_t cmd_write_cb(struct bt_conn *conn,
 			     const struct bt_gatt_attr *attr,
 			     const void *buf, uint16_t len,
